@@ -161,6 +161,27 @@ jobs:
           fi
         done
 
+        # TEMPORARY: Restrict package builds to OpenSSL and its subpackages.
+        found_openssl=false
+        for repo_path in $(jq --raw-output 'del(.pkg_format) | keys | .[]' repo.json); do
+          repo=$(jq --raw-output --arg repo_path "$repo_path" '.[$repo_path].name' repo.json)
+          if [ -d "${repo_path}/openssl" ]; then
+            found_openssl=true
+            printf '%s\n' openssl > "./built_${repo}_packages.txt"
+            : > "./built_${repo}_subpackages.txt"
+            for file in $(find "${repo_path}/openssl/" -maxdepth 1 -type f -name \*.subpackage.sh | sort); do
+              echo "$(basename "${file%%.subpackage.sh}")" >> "./built_${repo}_subpackages.txt"
+            done
+          else
+            rm -f "./built_${repo}_packages.txt" "./built_${repo}_subpackages.txt"
+          fi
+          rm -f "./deleted_${repo}_packages.txt"
+        done
+        if [ "$found_openssl" != true ]; then
+          echo "OpenSSL package was not found"
+          exit 1
+        fi
+
         declare -a packages=()
         for repo_path in $(jq --raw-output 'del(.pkg_format) | keys | .[]' repo.json); do
           repo=$(jq --raw-output '.["'${repo_path}'"].name' repo.json)
@@ -250,7 +271,7 @@ jobs:
         echo "packages: ${packages[*]}"
 
         if [[ "${#packages[@]}" -gt 0 ]]; then
-          ./scripts/run-docker.sh -d ./build-package.sh --format pacman -I -C -a "${{ matrix.target_arch }}" "${packages[@]}"
+          ./scripts/run-docker.sh -d ./build-package.sh --format pacman -C -a "${{ matrix.target_arch }}" "${packages[@]}"
         fi
 
     - name: Generate build artifacts
